@@ -3,11 +3,11 @@ name: eShop Pull Request Validation
 # Pull requests run this via verify.yml, which gates on its result.
 on:
   workflow_call:
+  workflow_dispatch:
   push:
     branches:
       - main
     paths-ignore:
-      - '**.md'
       - 'src/ClientApp/**'
       - 'tests/ClientApp.UnitTests/**'
       - '.github/workflows/pr-validation-maui.yml'
