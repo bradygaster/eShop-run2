@@ -85,6 +85,8 @@ dotnet test --solution eShop.Web.slnf
 
 Run the Playwright browser journeys. Playwright starts the AppHost automatically, so ensure your container runtime is running first.
 
+Install [Node.js LTS](https://nodejs.org/en/download) (which includes npm) before running the browser-test commands below. The locked Playwright packages require Node.js 20 or newer; the [browser-test workflow](.github/workflows/playwright.yml) uses Node.js LTS. Node.js is not required for the server tests above.
+
 The login setup signs in as a seeded user, so set `USERNAME1` and `PASSWORD` first. You can also put them in a `.env` file at the repository root, which `playwright.config.ts` loads and `.gitignore` excludes. CI additionally sets `ESHOP_USE_HTTP_ENDPOINTS=1` so the AppHost uses HTTP endpoints.
 
 ```powershell
