@@ -100,12 +100,14 @@ public class WebhookClientTests
     }
 
     [TestMethod]
-    [DataRow(true, "tok-a", "tok-b", true, false, HttpStatusCode.BadRequest)]
-    [DataRow(true, "tok-a", "tok-a", true, true, HttpStatusCode.OK)]
+    [DataRow(true, "tok-a", new[] { "tok-b" }, true, false, HttpStatusCode.BadRequest)]
+    [DataRow(true, "tok-a", new[] { "tok-a" }, true, true, HttpStatusCode.OK)]
     [DataRow(true, null, null, false, true, HttpStatusCode.OK)]
-    [DataRow(false, "tok-a", "tok-b", true, false, HttpStatusCode.OK)]
+    [DataRow(true, "tok-a,tok-b", new[] { "tok-a", "tok-b" }, true, false, HttpStatusCode.BadRequest)]
+    [DataRow(false, "tok-a", new[] { "tok-b" }, true, false, HttpStatusCode.OK)]
+    [DataRow(false, "tok-a", new[] { "tok-a" }, true, true, HttpStatusCode.OK)]
     [DataRow(false, "tok-a", null, false, false, HttpStatusCode.OK)]
-    public async Task ReceiverDiagnosticRedactsTokensAndReportsBooleans(bool validate, string? configured, string? received, bool supplied, bool matched, HttpStatusCode expected)
+    public async Task ReceiverDiagnosticRedactsTokensAndReportsBooleans(bool validate, string? configured, string[]? received, bool supplied, bool matched, HttpStatusCode expected)
     {
         var logs = new CapturingLoggerProvider();
         var builder = WebApplication.CreateBuilder();
@@ -118,31 +120,64 @@ public class WebhookClientTests
         }
         builder.Services.AddSingleton<HooksRepository>();
         await using var app = builder.Build();
+        string[]? arrivedTokens = null;
+        app.Use(async (context, next) =>
+        {
+            arrivedTokens = context.Request.Headers["X-eshop-whtoken"].ToArray()!;
+            await next(context);
+        });
         app.MapWebhookEndpoints();
         await app.StartAsync(TestContext.CancellationToken);
 
+        var payload = new WebhookData
+        {
+            When = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            Payload = "payload",
+            Type = "OrderPaid"
+        };
         using var request = new HttpRequestMessage(HttpMethod.Post, "/webhook-received")
         {
-            Content = JsonContent.Create(new WebhookData { When = DateTime.UtcNow, Payload = "payload", Type = "OrderPaid" })
+            Content = JsonContent.Create(payload)
         };
         if (received is not null)
         {
-            request.Headers.Add("X-eshop-whtoken", received);
+            Assert.IsTrue(request.Headers.TryAddWithoutValidation("X-eshop-whtoken", received));
         }
         var response = await app.GetTestClient().SendAsync(request, TestContext.CancellationToken);
 
         Assert.AreEqual(expected, response.StatusCode);
+        Assert.AreSequenceEqual(received ?? [], arrivedTokens!);
+
         var entry = logs.Entries.Single(e => e.Properties.Any(p => p.Key == "TokenSupplied"));
         Assert.AreEqual(supplied, entry.Properties.Single(p => p.Key == "TokenSupplied").Value);
         Assert.AreEqual(matched, entry.Properties.Single(p => p.Key == "TokenMatched").Value);
         Assert.AreEqual(validate, entry.Properties.Single(p => p.Key == "ValidateToken").Value);
-        foreach (var secret in new[] { configured, received }.Where(v => v is not null))
+        foreach (var secret in (received ?? []).Append(configured).OfType<string>())
         {
-            StringAssert.DoesNotMatch(entry.Message, new System.Text.RegularExpressions.Regex(secret!));
-            Assert.IsFalse(entry.Properties.Any(p => p.Value?.ToString()?.Contains(secret!) == true));
+            Assert.DoesNotContain(secret, entry.Message);
+            Assert.DoesNotContain(p => p.Value?.ToString()?.Contains(secret) == true, entry.Properties);
         }
-        var stored = await app.Services.GetRequiredService<HooksRepository>().GetAll();
-        Assert.AreEqual(expected == HttpStatusCode.OK ? 1 : 0, stored.Count());
+
+        var stored = (await app.Services.GetRequiredService<HooksRepository>().GetAll()).ToList();
+        if (expected == HttpStatusCode.OK)
+        {
+            var expectedToken = received is null ? null : string.Join(",", received);
+            var hook = stored.Single();
+            Assert.AreEqual(payload.Payload, hook.Data);
+            Assert.AreEqual(payload.When, hook.When);
+            Assert.AreEqual(expectedToken, hook.Token);
+
+            var body = await response.Content.ReadFromJsonAsync<WebHookReceived>(TestContext.CancellationToken);
+            Assert.IsNotNull(body);
+            Assert.AreEqual(payload.Payload, body.Data);
+            Assert.AreEqual(payload.When, body.When);
+            Assert.AreEqual(expectedToken, body.Token);
+        }
+        else
+        {
+            Assert.IsEmpty(stored);
+            Assert.AreEqual(string.Empty, await response.Content.ReadAsStringAsync(TestContext.CancellationToken));
+        }
     }
 
     private sealed record LogEntry(string Message, List<KeyValuePair<string, object?>> Properties);
