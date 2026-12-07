@@ -85,7 +85,12 @@ dotnet test --solution eShop.Web.slnf
 
 Run the Playwright browser journeys. Playwright starts the AppHost automatically, so ensure your container runtime is running first.
 
+The login setup signs in as a seeded user, so set `USERNAME1` and `PASSWORD` first. You can also put them in a `.env` file at the repository root, which `playwright.config.ts` loads and `.gitignore` excludes. CI additionally sets `ESHOP_USE_HTTP_ENDPOINTS=1` so the AppHost uses HTTP endpoints.
+
 ```powershell
+$env:USERNAME1 = "bob"
+$env:PASSWORD = 'Pass123$'
+$env:ESHOP_USE_HTTP_ENDPOINTS = "1"
 npm ci
 npx playwright install chromium
 npm run test:e2e
