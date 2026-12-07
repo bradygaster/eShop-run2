@@ -8,7 +8,7 @@ This directory contains a collection of unit and functional tests for validating
 
 Run the MAUI client unit tests (requires the MAUI workloads installed on the host):
 
-```
+```bash
 dotnet test --project tests/ClientApp.UnitTests/ClientApp.UnitTests.csproj --no-progress --output detailed
 ```
 
