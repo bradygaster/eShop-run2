@@ -34,6 +34,17 @@ Unexpected single-order query failures intentionally change from 404 to 500;
 missing and non-owned orders remain 404. Successful payloads, authentication and
 API versioning are unchanged; no error response body format is guaranteed.
 
+### Order cancellation ownership
+
+`Ordering.UnitTests` (`OrdersWebApiTest`) covers the cancel endpoint's authorization
+outcomes, request-ID precedence, no dispatch on rejection and unexpected lookup
+failures. `Ordering.FunctionalTests` (`OrderCancellationTests`) uses real PostgreSQL
+to cover ownership, matching 404 responses, missing/blank subjects, request-ID
+persistence, owner replay, rejection of a different buyer replaying the owner's
+request ID, a stale-state race (order becomes Paid after the ownership check) and
+payment-failure cancellation without an HTTP identity, asserting domain events and
+outbox entries. Use the focused commands above; broker delivery is not covered.
+
 ### Webhook receiver diagnostics
 
 Run the application unit tests from the repository root:
@@ -55,6 +66,18 @@ and structured properties for token disclosure, HTTP status codes, accepted resp
 and stored payloads, and empty rejection bodies with no stored hook.
 This redaction applies to the diagnostic log only; accepted response payloads and
 stored hooks still retain their existing `Token` field.
+
+The webhook grant check (`GrantUrlTesterService`, which sends the `OPTIONS` request
+when a subscription is created) omits URLs and tokens from its two Information
+messages: "Sending the OPTIONS grant check" reports `TokenSupplied`, and
+"Grant check response code" reports `StatusCode`, `TokenSupplied` and `TokenMatched`.
+This does not apply to all service logs: the cross-origin rejection warning still
+logs the hook and grant URLs. [`GrantUrlTesterServiceTests`](Application.UnitTests/GrantUrlTesterServiceTests.cs)
+covers matching, mismatching, missing and empty tokens, checks the same-origin
+grant-check logs for URL and token disclosure, and confirms the `OPTIONS` request
+still carries the original URL and `X-eshop-whtoken` header. The cross-origin case
+checks rejection without sending, not log redaction. These tests run in the same
+command as above.
 
 ## ClientApp tests
 
