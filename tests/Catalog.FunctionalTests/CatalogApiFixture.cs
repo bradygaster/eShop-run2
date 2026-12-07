@@ -119,16 +119,41 @@ public sealed class CatalogApiFixture : WebApplicationFactory<Program>, IAsyncLi
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT
-              (SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'),
-              (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-               WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%')
+            SELECT current_database() = 'postgres' AND count(*) = 3 AND
+              count(*) FILTER (WHERE
+                (datname = 'postgres' AND NOT datistemplate AND datallowconn) OR
+                (datname = 'template0' AND datistemplate AND NOT datallowconn) OR
+                (datname = 'template1' AND datistemplate AND datallowconn)) = 3
+            FROM pg_database
             """;
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
-        if (reader.GetInt64(0) != 0 || reader.GetInt64(1) != 0)
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
-            throw new InvalidOperationException("Expected fresh PostgreSQL storage; refusing to run against existing user data.");
+            if (!await reader.ReadAsync(cancellationToken) || !reader.GetBoolean(0))
+            {
+                throw new InvalidOperationException("Expected fresh PostgreSQL storage; refusing to run against unexpected databases or template configuration.");
+            }
+        }
+
+        var templateConnectionString = new Npgsql.NpgsqlConnectionStringBuilder(connectionString)
+        {
+            Database = "template1",
+            Pooling = false
+        }.ConnectionString;
+        await using var templateConnection = new Npgsql.NpgsqlConnection(templateConnectionString);
+        await templateConnection.OpenAsync(cancellationToken);
+
+        foreach (var (database, databaseConnection) in new[] { ("template1", templateConnection), ("postgres", connection) })
+        {
+            await using var relationsCommand = databaseConnection.CreateCommand();
+            relationsCommand.CommandText = """
+                SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%'
+                """;
+            await using var reader = await relationsCommand.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken) || reader.GetInt64(0) != 0)
+            {
+                throw new InvalidOperationException($"Expected fresh PostgreSQL storage; refusing to run against user relations in '{database}'.");
+            }
         }
     }
 

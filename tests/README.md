@@ -102,12 +102,14 @@ dotnet test --project tests/Catalog.FunctionalTests/Catalog.FunctionalTests.cspr
 ```
 
 Before application migration or seeding, the fixture rejects mounted or persistent
-storage and existing user databases or user relations. Startup/health checks have
-a five-minute deadline and fail promptly for unavailable resources. Cleanup owns
-only the fixture's session container and successfully created test rows; retained
-data is never deleted or reseeded. The orchestrator-reported image reference is
-checked, not an immutable digest. Database tests observe the server/extension
-versions and known 384-dimensional cosine operations.
+storage, unexpected databases (including custom templates), non-default template
+settings, and user relations in `postgres` and `template1`. PostgreSQL's normally
+non-connectable `template0` is assumed pristine; the guard does not change or inspect
+it. Startup/health checks have a five-minute deadline and fail promptly for unavailable
+resources. Cleanup owns only the fixture's session container and successfully created
+test rows; retained data is never deleted or reseeded. The orchestrator-reported image
+reference is checked, not an immutable digest. Database tests observe the
+server/extension versions and known 384-dimensional cosine operations.
 
 The shared host disables AI explicitly. Derived hosts use deterministic embeddings,
 check that seed rows are neither duplicated nor re-embedded, and exercise both API

@@ -59,4 +59,67 @@ public sealed class CatalogFixtureSafetyTests
         Assert.IsNotType<TimeoutException>(exception);
         Assert.False(timeout.IsCancellationRequested);
     }
+
+    [Fact]
+    public async Task RejectsUserRelationsInTemplate1WithoutChangingThem()
+    {
+        var fixture = new CatalogApiFixture();
+        await fixture.InitializeAsync();
+        try
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var connectionString = new Npgsql.NpgsqlConnectionStringBuilder(fixture.PostgresConnectionString)
+            {
+                Database = "template1",
+                Pooling = false
+            }.ConnectionString;
+            await using var connection = new Npgsql.NpgsqlConnection(connectionString);
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TABLE public.fixture_guard_probe (value integer); INSERT INTO public.fixture_guard_probe VALUES (42)";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CatalogApiFixture.EnsureEmptyStorageAsync(fixture.PostgresConnectionString, cancellationToken));
+            Assert.Contains("template1", exception.Message);
+
+            command.CommandText = "SELECT value FROM public.fixture_guard_probe";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            Assert.True(await reader.ReadAsync(cancellationToken));
+            Assert.Equal(42, reader.GetInt32(0));
+        }
+        finally
+        {
+            await fixture.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RejectsUnexpectedTemplateDatabaseWithoutChangingIt()
+    {
+        var fixture = new CatalogApiFixture();
+        await fixture.InitializeAsync();
+        try
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var connection = new Npgsql.NpgsqlConnection(fixture.PostgresConnectionString);
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "CREATE DATABASE fixture_guard_template WITH TEMPLATE template0 IS_TEMPLATE true";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CatalogApiFixture.EnsureEmptyStorageAsync(fixture.PostgresConnectionString, cancellationToken));
+            Assert.Contains("unexpected databases", exception.Message);
+
+            command.CommandText = "SELECT datistemplate FROM pg_database WHERE datname = 'fixture_guard_template'";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            Assert.True(await reader.ReadAsync(cancellationToken));
+            Assert.True(reader.GetBoolean(0));
+        }
+        finally
+        {
+            await fixture.DisposeAsync();
+        }
+    }
 }
