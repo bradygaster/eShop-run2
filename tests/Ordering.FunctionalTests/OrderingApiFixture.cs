@@ -17,6 +17,8 @@ public sealed class OrderingApiFixture : WebApplicationFactory<Program>, IAsyncL
 
     private string _postgresConnectionString;
 
+    internal string PostgresConnectionString => _postgresConnectionString;
+
     public OrderingApiFixture()
     {
         var options = new DistributedApplicationOptions { AssemblyName = typeof(OrderingApiFixture).Assembly.FullName, DisableDashboard = true };
@@ -64,7 +66,7 @@ public sealed class OrderingApiFixture : WebApplicationFactory<Program>, IAsyncL
         _postgresConnectionString = await Postgres.Resource.GetConnectionStringAsync();
     }
 
-    private class AutoAuthorizeStartupFilter : IStartupFilter
+    internal class AutoAuthorizeStartupFilter : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
         {

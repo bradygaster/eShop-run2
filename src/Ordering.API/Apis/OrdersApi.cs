@@ -79,10 +79,10 @@ public static class OrdersApi
     {
         try
         {
-            var order = await services.Queries.GetOrderAsync(orderId);
+            var order = await services.Queries.GetOrderAsync(orderId, services.IdentityService.GetUserIdentity());
             return TypedResults.Ok(order);
         }
-        catch
+        catch (KeyNotFoundException)
         {
             return TypedResults.NotFound();
         }
@@ -112,24 +112,37 @@ public static class OrdersApi
         CreateOrderRequest request,
         [AsParameters] OrderServices services)
     {
-        
+        var userId = services.IdentityService.GetUserIdentity();
+
         services.Logger.LogInformation(
             "Sending command: {CommandName} - {IdProperty}: {CommandId}",
             request.GetGenericTypeName(),
             nameof(request.UserId),
-            request.UserId);
+            userId);
 
         if (requestId == Guid.Empty)
         {
             services.Logger.LogWarning(
                 "Invalid IntegrationEvent - RequestId is missing - UserId: {UserId}",
-                request.UserId);
+                userId);
             return TypedResults.BadRequest("RequestId is missing.");
+        }
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            services.Logger.LogWarning("Invalid create-order request - Authenticated user identity is missing - RequestId: {RequestId}", requestId);
+            return TypedResults.BadRequest("Authenticated user identity is missing.");
+        }
+
+        var userName = services.IdentityService.GetUserName();
+        if (string.IsNullOrWhiteSpace(userName))
+        {
+            userName = userId;
         }
 
         using (services.Logger.BeginScope(new List<KeyValuePair<string, object>> { new("IdentifiedCommandId", requestId) }))
         {
-            var createOrderCommand = new CreateOrderCommand(request.Items, request.UserId, request.UserName, request.City, request.Street,
+            var createOrderCommand = new CreateOrderCommand(request.Items, userId, userName, request.City, request.Street,
                 request.State, request.Country, request.ZipCode,
                 request.PaymentToken);
 

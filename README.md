@@ -85,11 +85,31 @@ dotnet test --solution eShop.Web.slnf
 
 Run the Playwright browser journeys. Playwright starts the AppHost automatically, so ensure your container runtime is running first.
 
+Install [Node.js LTS](https://nodejs.org/en/download) (which includes npm) before running the browser-test commands below. The locked Playwright packages require Node.js 20 or newer; the [browser-test workflow](.github/workflows/playwright.yml) uses Node.js LTS. Node.js is not required for the server tests above.
+
+The login setup signs in as a seeded user, so set `USERNAME1` and `PASSWORD` first. You can also put them in a `.env` file at the repository root, which `playwright.config.ts` loads and `.gitignore` excludes. CI additionally sets `ESHOP_USE_HTTP_ENDPOINTS=1` so the AppHost uses HTTP endpoints.
+
 ```powershell
+$env:USERNAME1 = "bob"
+$env:PASSWORD = 'Pass123$'
+$env:ESHOP_USE_HTTP_ENDPOINTS = "1"
 npm ci
 npx playwright install chromium
 npm run test:e2e
 ```
+
+### Order creation identity
+
+For both WebApp and MAUI, `POST /api/orders` keeps the existing request contract:
+`UserId` and `UserName` are accepted but ignored, and `Buyer` remains unchanged and unused.
+The authenticated caller's `sub` identifies the buyer; the principal's name supplies
+the name for a fresh buyer, falling back only to the trusted subject if the name is
+absent or blank. Existing buyer names are retained, so a fresh buyer's name may
+differ from the body display name. Body/caller mismatches are not rejected.
+
+After the existing `x-requestid` validation, a missing, empty or whitespace subject
+returns HTTP 400 without creating a buyer, order or outbox event. WebApp and MAUI
+can continue sending their existing payloads; neither client needs a contract change.
 
 ### Optional: AI Chatbot with Microsoft Foundry
 
