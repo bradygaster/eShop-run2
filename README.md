@@ -122,12 +122,16 @@ for the ownership and error-handling regression coverage.
 
 ### Order creation identity
 
-For both WebApp and MAUI, `POST /api/orders` keeps the existing request contract:
+For both WebApp and MAUI, `POST /api/orders?api-version=1.0` keeps the existing request contract:
 `UserId` and `UserName` are accepted but ignored, and `Buyer` remains unchanged and unused.
 The authenticated caller's `sub` identifies the buyer; the principal's name supplies
 the name for a fresh buyer, falling back only to the trusted subject if the name is
 absent or blank. Existing buyer names are retained, so a fresh buyer's name may
 differ from the body display name. Body/caller mismatches are not rejected.
+
+Requests require authentication, an explicit API version and an `x-requestid`
+header containing a non-empty GUID. The all-zero GUID returns HTTP 400 before
+the subject is validated.
 
 After the existing `x-requestid` validation, a missing, empty or whitespace subject
 returns HTTP 400 without creating a buyer, order or outbox event. WebApp and MAUI
