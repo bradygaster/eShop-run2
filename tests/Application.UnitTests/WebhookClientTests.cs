@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Http.Json;
 
@@ -96,5 +97,71 @@ public class WebhookClientTests
         var received = (await repository.GetAll()).Single();
         Assert.AreEqual("payload", received.Data);
         Assert.AreEqual("expected", received.Token);
+    }
+
+    [TestMethod]
+    [DataRow(true, "tok-a", "tok-b", true, false, HttpStatusCode.BadRequest)]
+    [DataRow(true, "tok-a", "tok-a", true, true, HttpStatusCode.OK)]
+    [DataRow(true, null, null, false, true, HttpStatusCode.OK)]
+    [DataRow(false, "tok-a", "tok-b", true, false, HttpStatusCode.OK)]
+    [DataRow(false, "tok-a", null, false, false, HttpStatusCode.OK)]
+    public async Task ReceiverDiagnosticRedactsTokensAndReportsBooleans(bool validate, string? configured, string? received, bool supplied, bool matched, HttpStatusCode expected)
+    {
+        var logs = new CapturingLoggerProvider();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.AddProvider(logs);
+        builder.Configuration["ValidateToken"] = validate.ToString();
+        if (configured is not null)
+        {
+            builder.Configuration["WebhookClientOptions:Token"] = configured;
+        }
+        builder.Services.AddSingleton<HooksRepository>();
+        await using var app = builder.Build();
+        app.MapWebhookEndpoints();
+        await app.StartAsync(TestContext.CancellationToken);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/webhook-received")
+        {
+            Content = JsonContent.Create(new WebhookData { When = DateTime.UtcNow, Payload = "payload", Type = "OrderPaid" })
+        };
+        if (received is not null)
+        {
+            request.Headers.Add("X-eshop-whtoken", received);
+        }
+        var response = await app.GetTestClient().SendAsync(request, TestContext.CancellationToken);
+
+        Assert.AreEqual(expected, response.StatusCode);
+        var entry = logs.Entries.Single(e => e.Properties.Any(p => p.Key == "TokenSupplied"));
+        Assert.AreEqual(supplied, entry.Properties.Single(p => p.Key == "TokenSupplied").Value);
+        Assert.AreEqual(matched, entry.Properties.Single(p => p.Key == "TokenMatched").Value);
+        Assert.AreEqual(validate, entry.Properties.Single(p => p.Key == "ValidateToken").Value);
+        foreach (var secret in new[] { configured, received }.Where(v => v is not null))
+        {
+            StringAssert.DoesNotMatch(entry.Message, new System.Text.RegularExpressions.Regex(secret!));
+            Assert.IsFalse(entry.Properties.Any(p => p.Value?.ToString()?.Contains(secret!) == true));
+        }
+        var stored = await app.Services.GetRequiredService<HooksRepository>().GetAll();
+        Assert.AreEqual(expected == HttpStatusCode.OK ? 1 : 0, stored.Count());
+    }
+
+    private sealed record LogEntry(string Message, List<KeyValuePair<string, object?>> Properties);
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider
+    {
+        public List<LogEntry> Entries { get; } = [];
+        public ILogger CreateLogger(string categoryName) => new Capture(Entries);
+        public void Dispose() { }
+
+        private sealed class Capture(List<LogEntry> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                var props = (state as IEnumerable<KeyValuePair<string, object?>>)?.ToList() ?? [];
+                lock (entries) { entries.Add(new LogEntry(formatter(state, exception), props)); }
+            }
+        }
     }
 }

@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Primitives;
 
 namespace eShop.WebhookClient.Endpoints;
 
@@ -32,7 +33,9 @@ public static class WebhookEndpoints
         {
             var token = request.Headers[webhookCheckHeader];
 
-            logger.LogInformation("Received hook with token {Token}. My token is {MyToken}. Token validation is set to {ValidateToken}", token, tokenToValidate, validateToken);
+            var tokenSupplied = !StringValues.IsNullOrEmpty(token);
+            var tokenMatched = tokenToValidate == token;
+            logger.LogInformation("Received hook. Token supplied: {TokenSupplied}. Token matched: {TokenMatched}. Token validation is set to {ValidateToken}", tokenSupplied, tokenMatched, validateToken);
 
             if (!validateToken || tokenToValidate == token)
             {
