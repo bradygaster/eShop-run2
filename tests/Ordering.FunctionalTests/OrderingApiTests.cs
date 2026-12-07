@@ -6,7 +6,14 @@ using Asp.Versioning.Http;
 using eShop.Ordering.API.Application.Commands;
 using eShop.Ordering.API.Application.Models;
 using eShop.Ordering.API.Application.Queries;
+using eShop.Ordering.Domain.AggregatesModel.BuyerAggregate;
+using eShop.Ordering.Domain.AggregatesModel.OrderAggregate;
+using eShop.Ordering.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Order = eShop.Ordering.API.Application.Queries.Order;
+using PersistedOrder = eShop.Ordering.Domain.AggregatesModel.OrderAggregate.Order;
 
 namespace eShop.Ordering.FunctionalTests;
 
@@ -103,6 +110,77 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
 
         // Assert
         Assert.Equal("NotFound", responseStatus.ToString());
+    }
+
+    [Fact]
+    public async Task GetOrderIsScopedToOwner()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ownerId = Guid.NewGuid().ToString();
+        const int missingId = int.MaxValue;
+        await using var scope = _webApplicationFactory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+        var buyer = new Buyer(ownerId, "Ownership test buyer");
+        context.Buyers.Add(buyer);
+        await context.SaveChangesAsync(ct);
+
+        var address = new Address("123 Test Street", "Test City", "Test State", "Test Country", "12345");
+        var seededOrder = new PersistedOrder(ownerId, buyer.Name, address, "pm_test_123", buyerId: buyer.Id);
+        seededOrder.AddOrderItem(12, "First test product", 10m, 0m, "/first.png", 2);
+        seededOrder.AddOrderItem(13, "Second test product", 7.5m, 0m, "/second.png", 3);
+        context.Orders.Add(seededOrder);
+        await context.SaveChangesAsync(ct);
+        await context.Entry(seededOrder).ReloadAsync(ct);
+        Assert.False(await context.Orders.AnyAsync(o => o.Id == missingId, ct));
+
+        using var ownerRequest = new HttpRequestMessage(HttpMethod.Get, $"api/orders/{seededOrder.Id}");
+        ownerRequest.Headers.Add("x-test-user", ownerId);
+        using var owner = await _httpClient.SendAsync(ownerRequest, ct);
+        Assert.Equal(HttpStatusCode.OK, owner.StatusCode);
+        var payload = JsonSerializer.Deserialize<Order>(
+            await owner.Content.ReadAsStringAsync(ct),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        Assert.NotNull(payload);
+        Assert.Equal(seededOrder.Id, payload.OrderNumber);
+        Assert.Equal(seededOrder.OrderDate, payload.Date);
+        Assert.Equal(seededOrder.OrderStatus.ToString(), payload.Status);
+        Assert.Equal(seededOrder.Description, payload.Description);
+        Assert.Equal(address.Street, payload.Street);
+        Assert.Equal(address.City, payload.City);
+        Assert.Equal(address.State, payload.State);
+        Assert.Equal(address.Country, payload.Country);
+        Assert.Equal(address.ZipCode, payload.Zipcode);
+        Assert.Equal(42.5m, payload.Total);
+        Assert.Collection(payload.OrderItems.OrderBy(i => i.ProductName),
+            first =>
+            {
+                Assert.Equal("First test product", first.ProductName);
+                Assert.Equal(2, first.Units);
+                Assert.Equal(10d, first.UnitPrice);
+                Assert.Equal("/first.png", first.PictureUrl);
+            },
+            second =>
+            {
+                Assert.Equal("Second test product", second.ProductName);
+                Assert.Equal(3, second.Units);
+                Assert.Equal(7.5d, second.UnitPrice);
+                Assert.Equal("/second.png", second.PictureUrl);
+            });
+
+        using var otherRequest = new HttpRequestMessage(HttpMethod.Get, $"api/orders/{seededOrder.Id}");
+        otherRequest.Headers.Add("x-test-user", Guid.NewGuid().ToString());
+        using var other = await _httpClient.SendAsync(otherRequest, ct);
+        using var missingRequest = new HttpRequestMessage(HttpMethod.Get, $"api/orders/{missingId}");
+        missingRequest.Headers.Add("x-test-user", ownerId);
+        using var missing = await _httpClient.SendAsync(missingRequest, ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(await missing.Content.ReadAsStringAsync(ct), await other.Content.ReadAsStringAsync(ct));
+        Assert.Equal(missing.Content.Headers.ContentType?.ToString(), other.Content.Headers.ContentType?.ToString());
+        Assert.Equal(missing.Content.Headers.ContentLength, other.Content.Headers.ContentLength);
+        Assert.Equal(missing.Headers.CacheControl?.ToString(), other.Headers.CacheControl?.ToString());
+        Assert.Equal(missing.Headers.WwwAuthenticate.ToString(), other.Headers.WwwAuthenticate.ToString());
     }
 
     [Fact]

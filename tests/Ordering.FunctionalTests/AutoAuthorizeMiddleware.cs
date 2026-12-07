@@ -14,10 +14,13 @@ class AutoAuthorizeMiddleware
     public async Task Invoke(HttpContext httpContext)
     {
         var identity = new ClaimsIdentity("cookies");
+        var userId = httpContext.Request.Headers.TryGetValue("x-test-user", out var user) && !string.IsNullOrEmpty(user)
+            ? user.ToString()
+            : IDENTITY_ID;
 
-        identity.AddClaim(new Claim("sub", IDENTITY_ID));
-        identity.AddClaim(new Claim("unique_name", IDENTITY_ID));
-        identity.AddClaim(new Claim(ClaimTypes.Name, IDENTITY_ID));
+        identity.AddClaim(new Claim("sub", userId));
+        identity.AddClaim(new Claim("unique_name", userId));
+        identity.AddClaim(new Claim(ClaimTypes.Name, userId));
 
         httpContext.User.AddIdentity(identity);
 

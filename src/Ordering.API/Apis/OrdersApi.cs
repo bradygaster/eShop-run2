@@ -79,7 +79,7 @@ public static class OrdersApi
     {
         try
         {
-            var order = await services.Queries.GetOrderAsync(orderId);
+            var order = await services.Queries.GetOrderAsync(orderId, services.IdentityService.GetUserIdentity());
             return TypedResults.Ok(order);
         }
         catch
