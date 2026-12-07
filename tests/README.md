@@ -57,12 +57,16 @@ This redaction applies to the diagnostic log only; accepted response payloads an
 stored hooks still retain their existing `Token` field.
 
 The webhook grant check (`GrantUrlTesterService`, which sends the `OPTIONS` request
-when a subscription is created) follows the same rule. Its two log messages report
-`TokenSupplied`, `TokenMatched` and the response `StatusCode` instead of the grant URL
-or the supplied and echoed tokens. [`GrantUrlTesterServiceTests`](Application.UnitTests/GrantUrlTesterServiceTests.cs)
-covers matching, mismatching, missing and empty tokens, checks that neither the URL nor
-any token appears in the log, and confirms the `OPTIONS` request still carries the
-original URL and `X-eshop-whtoken` header; it runs in the same command as above.
+when a subscription is created) omits URLs and tokens from its two Information
+messages: "Sending the OPTIONS grant check" reports `TokenSupplied`, and
+"Grant check response code" reports `StatusCode`, `TokenSupplied` and `TokenMatched`.
+This does not apply to all service logs: the cross-origin rejection warning still
+logs the hook and grant URLs. [`GrantUrlTesterServiceTests`](Application.UnitTests/GrantUrlTesterServiceTests.cs)
+covers matching, mismatching, missing and empty tokens, checks the same-origin
+grant-check logs for URL and token disclosure, and confirms the `OPTIONS` request
+still carries the original URL and `X-eshop-whtoken` header. The cross-origin case
+checks rejection without sending, not log redaction. These tests run in the same
+command as above.
 
 ## ClientApp tests
 
