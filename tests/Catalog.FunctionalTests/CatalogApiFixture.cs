@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using System.Threading;
 
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
@@ -51,38 +52,81 @@ public sealed class CatalogApiFixture : WebApplicationFactory<Program>, IAsyncLi
         }
     }
 
-    public async ValueTask InitializeAsync()
-    {
-        await _app.StartAsync();
-        var notifications = _app.Services.GetRequiredService<ResourceNotificationService>();
-        await notifications.WaitForResourceHealthyAsync(Postgres.Resource.Name);
-        _postgresConnectionString = await Postgres.Resource.GetConnectionStringAsync();
-        await VerifyFreshStorageAsync();
-    }
+    public static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(5);
 
+    /// <summary>The container image reference reported by the orchestrator (requested reference, not a digest).</summary>
     public string ResolvedImage { get; private set; }
 
-    // Runs before the application migrates or seeds, so retained data is never written to.
-    private async Task VerifyFreshStorageAsync()
-    {
-        var image = Postgres.Resource.Annotations.OfType<ContainerImageAnnotation>().Last();
-        ResolvedImage = $"{image.Registry}/{image.Image}:{image.Tag}".TrimStart('/');
+    public string ContainerId { get; private set; }
 
-        if (Postgres.Resource.Annotations.OfType<ContainerMountAnnotation>().Any())
+    public string PostgresConnectionString => _postgresConnectionString;
+
+    public async ValueTask InitializeAsync()
+    {
+        // Before anything starts: the resource must get a new container with no mounted storage.
+        EnsureThrowawayResource(Postgres.Resource);
+
+        await _app.StartAsync();
+        var healthy = await WaitForHealthyAsync(_app, Postgres.Resource.Name, StartupTimeout);
+        ResolvedImage = GetSnapshotProperty(healthy, "container.image");
+        ContainerId = GetSnapshotProperty(healthy, "container.id");
+        _postgresConnectionString = await Postgres.Resource.GetConnectionStringAsync();
+
+        // Runs before the application migrates or seeds, so retained data is never written to.
+        await EnsureEmptyStorageAsync(_postgresConnectionString);
+    }
+
+    public static void EnsureThrowawayResource(ContainerResource resource)
+    {
+        if (resource.Annotations.OfType<ContainerMountAnnotation>().Any())
         {
-            throw new InvalidOperationException("The Catalog test PostgreSQL resource must not declare a mount.");
+            throw new InvalidOperationException($"The test resource '{resource.Name}' must not declare a mount.");
         }
 
-        var csb = new Npgsql.NpgsqlConnectionStringBuilder(_postgresConnectionString);
-        await using var connection = new Npgsql.NpgsqlConnection(csb.ConnectionString);
-        await connection.OpenAsync();
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'";
-        var userDatabases = Convert.ToInt32(await command.ExecuteScalarAsync());
-        if (userDatabases != 0)
+        if (resource.Annotations.OfType<ContainerLifetimeAnnotation>().Any(a => a.Lifetime != ContainerLifetime.Session))
         {
-            throw new InvalidOperationException(
-                $"Expected fresh PostgreSQL storage for {ResolvedImage} but found {userDatabases} pre-existing database(s); refusing to run without touching them.");
+            throw new InvalidOperationException($"The test resource '{resource.Name}' must use a session (non-persistent) container lifetime.");
         }
     }
+
+    // Fails promptly if the resource cannot start, and never waits longer than the timeout.
+    public static async Task<ResourceEvent> WaitForHealthyAsync(IHost app, string resourceName, TimeSpan timeout)
+    {
+        var notifications = app.Services.GetRequiredService<ResourceNotificationService>();
+        using var cts = new CancellationTokenSource(timeout);
+        try
+        {
+            return await notifications.WaitForResourceHealthyAsync(resourceName, WaitBehavior.StopOnResourceUnavailable, cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Resource '{resourceName}' did not become healthy within {timeout}.");
+        }
+    }
+
+    // Fails closed if the server holds any user database or any user relation in the default database.
+    public static async Task EnsureEmptyStorageAsync(string connectionString)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT
+              (SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'),
+              (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%')
+            """;
+        await using var reader = await command.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        var databases = reader.GetInt64(0);
+        var relations = reader.GetInt64(1);
+        if (databases != 0 || relations != 0)
+        {
+            throw new InvalidOperationException(
+                $"Expected fresh PostgreSQL storage but found {databases} user database(s) and {relations} user relation(s); refusing to run without touching them.");
+        }
+    }
+
+    private static string GetSnapshotProperty(ResourceEvent resourceEvent, string name) =>
+        resourceEvent.Snapshot.Properties.FirstOrDefault(p => p.Name == name)?.Value?.ToString();
 }

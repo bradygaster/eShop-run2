@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System.Net.Http.Json;
 using System.Threading;
 using System.Text.Json;
@@ -28,6 +28,26 @@ public sealed class CatalogVectorTests : IClassFixture<CatalogApiFixture>
     public CatalogVectorTests(CatalogApiFixture fixture)
     {
         _fixture = fixture;
+    }
+
+    [Fact]
+    public void FixtureRunsPinnedPgvectorImage()
+    {
+        TestContext.Current.TestOutputHelper?.WriteLine($"Catalog test PostgreSQL: image={_fixture.ResolvedImage} container={_fixture.ContainerId}");
+        Assert.NotNull(_fixture.ResolvedImage);
+        Assert.EndsWith("pgvector/pgvector:0.8.7-pg15", _fixture.ResolvedImage);
+        Assert.False(string.IsNullOrEmpty(_fixture.ContainerId));
+    }
+
+    [Fact]
+    public async Task FreshStorageCheckRejectsServerWithExistingData()
+    {
+        // Touching Services migrates and seeds this fixture's throwaway server, so it now holds data.
+        Assert.NotNull(_fixture.Services);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CatalogApiFixture.EnsureEmptyStorageAsync(_fixture.PostgresConnectionString));
+        Assert.Contains("refusing to run", ex.Message);
     }
 
     [Fact]

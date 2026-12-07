@@ -48,7 +48,13 @@ Device smoke checklist (manual, against the development identity server on a sup
 
 ## Catalog functional tests
 
-`tests/Catalog.FunctionalTests` starts a fresh, throwaway PostgreSQL container from `pgvector/pgvector:0.8.7-pg15` (PostgreSQL major 15, pgvector 0.8.7). The fixture waits for PostgreSQL to be healthy before checking storage. Before the application migrates or seeds, the fixture verifies the newly created server has no pre-existing user databases and fails the run otherwise; it never operates on retained data. The resolved image (registry, name, tag) is exposed as `CatalogApiFixture.ResolvedImage`. Tests clean up only the rows they create.
+`tests/Catalog.FunctionalTests` starts a fresh, throwaway PostgreSQL container from `pgvector/pgvector:0.8.7-pg15` (PostgreSQL major 15, pgvector 0.8.7). It only works on fresh storage:
+
+- Before startup, the fixture refuses a resource that declares a mount or a non-session (persistent) container lifetime.
+- It waits up to five minutes for PostgreSQL to become healthy and fails immediately if the container cannot start.
+- Before the application migrates or seeds, it fails closed if the server has any user database or any user table in the default `postgres` database. It never writes to, deletes or prunes retained data.
+
+The container's image reference, as reported by the orchestrator, is exposed as `CatalogApiFixture.ResolvedImage` and asserted by `FixtureRunsPinnedPgvectorImage`. That checks the requested reference, not a digest; `FreshDatabaseUsesPostgres15WithPgvector087` checks what actually ran (PostgreSQL major 15, `vector` 0.8.7). Tests clean up only the rows they create.
 
 Prerequisite: a running container engine (for example Docker).
 
@@ -60,6 +66,7 @@ dotnet test --project tests/Catalog.FunctionalTests/Catalog.FunctionalTests.cspr
 
 Coverage:
 - `CatalogVectorTests` checks the PostgreSQL major version, the installed `vector` extension version, cosine distance operations, and API v1/v2 semantic ordering and pagination. A deterministic test `ICatalogAI` supplies the embeddings, so no embedding provider is needed.
+- `CatalogFixtureSafetyTests` covers the storage guards and startup failure paths: mounted and persistent resources are rejected, an unstartable container fails promptly, and the health wait is bounded. `CatalogVectorTests` also checks that the empty-storage check rejects a server holding the fixture's own seeded data.
 - The existing `CatalogApiTests` semantic test covers the no-AI fallback to name search.
 
 The persistent AppHost database image is intentionally unchanged; moving it requires a separate data-preserving design.
