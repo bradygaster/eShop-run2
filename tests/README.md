@@ -34,6 +34,28 @@ Unexpected single-order query failures intentionally change from 404 to 500;
 missing and non-owned orders remain 404. Successful payloads, authentication and
 API versioning are unchanged; no error response body format is guaranteed.
 
+### Webhook receiver diagnostics
+
+Run the application unit tests from the repository root:
+
+```bash
+dotnet test --project tests/Application.UnitTests/Application.UnitTests.csproj
+```
+
+[`WebhookClientTests`](Application.UnitTests/WebhookClientTests.cs) exercises the
+receiver with an in-memory ASP.NET Core test server; these tests do not require
+containers. The `/webhook-received` diagnostic logs `TokenSupplied`, `TokenMatched`
+and `ValidateToken` booleans instead of the received or configured token.
+`TokenMatched` reports the existing token comparison, not whether the request was
+accepted: a mismatch is still accepted when validation is disabled.
+
+The regression cases cover matching, mismatching and missing tokens with validation
+enabled or disabled, plus multiple header values. They check the diagnostic message
+and structured properties for token disclosure, HTTP status codes, accepted response
+and stored payloads, and empty rejection bodies with no stored hook.
+This redaction applies to the diagnostic log only; accepted response payloads and
+stored hooks still retain their existing `Token` field.
+
 ## ClientApp tests
 
 Run the MAUI client unit tests (requires the MAUI workloads installed on the host):
