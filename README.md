@@ -98,6 +98,17 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+### Reading orders
+
+`GET /api/orders/{orderId}` returns an order only when its buyer identity matches
+the authenticated caller's `sub`. A missing order and an order belonging to another
+buyer both return HTTP 404. `GET /api/orders` also lists only the caller's orders.
+
+Unexpected single-order query failures propagate as server errors (HTTP 500), not
+HTTP 404; clients should not interpret those failures as a missing order. No error
+response body format is guaranteed. See the [Ordering test guidance](tests/README.md#ordering-error-handling)
+for the ownership and error-handling regression coverage.
+
 ### Order creation identity
 
 For both WebApp and MAUI, `POST /api/orders` keeps the existing request contract:
