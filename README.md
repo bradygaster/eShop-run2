@@ -27,8 +27,8 @@ Previous eShop versions:
 4. Clone the repository:
 
     ```console
-    git clone https://github.com/dotnet/eShop.git
-    cd eShop
+    git clone https://github.com/bradygaster/eShop-run2.git
+    cd eShop-run2
     ```
 
 No separate Aspire workload or Visual Studio component is required; the AppHost SDK and hosting integrations are referenced by the projects in this repository.
@@ -149,7 +149,7 @@ For more information on contributing to this repo, read [the contribution docume
 
 ### Sample data
 
-The sample catalog data is defined in [catalog.json](https://github.com/dotnet/eShop/blob/main/src/Catalog.API/Setup/catalog.json). Those product names, descriptions, and brand names are fictional and were generated using [GPT-35-Turbo](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/chatgpt), and the corresponding [product images](https://github.com/dotnet/eShop/tree/main/src/Catalog.API/Pics) were generated using [DALL·E 3](https://openai.com/dall-e-3).
+The sample catalog data is defined in [catalog.json](src/Catalog.API/Setup/catalog.json). Those product names, descriptions, and brand names are fictional and were generated using [GPT-35-Turbo](https://learn.microsoft.com/en-us/azure/ai-services/openai/how-to/chatgpt), and the corresponding [product images](src/Catalog.API/Pics) were generated using [DALL·E 3](https://openai.com/dall-e-3).
 
 ## eShop on Azure
 
