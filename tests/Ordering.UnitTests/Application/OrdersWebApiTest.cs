@@ -141,6 +141,27 @@ public class OrdersWebApiTest
     }
 
     [TestMethod]
+    public async Task Get_order_propagates_unexpected_asynchronous_failure()
+    {
+        var failure = new InvalidOperationException("Unexpected order query failure");
+        _identityServiceMock.GetUserIdentity().Returns("user-a");
+        _orderQueriesMock.GetOrderAsync(123, "user-a").Returns(_ => FailAsync());
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => OrdersApi.GetOrderAsync(123, services));
+
+        Assert.AreSame(failure, actual);
+        await _orderQueriesMock.Received(1).GetOrderAsync(123, "user-a");
+
+        async Task<Order> FailAsync()
+        {
+            await Task.Yield();
+            throw failure;
+        }
+    }
+
+    [TestMethod]
     public async Task Cancel_order_returns_problem_when_command_fails()
     {
         _mediatorMock.Send(Arg.Any<IdentifiedCommand<CancelOrderCommand, bool>>(), default)

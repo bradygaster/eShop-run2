@@ -10,8 +10,11 @@ using eShop.Ordering.Domain.AggregatesModel.BuyerAggregate;
 using eShop.Ordering.Domain.AggregatesModel.OrderAggregate;
 using eShop.Ordering.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Order = eShop.Ordering.API.Application.Queries.Order;
 using PersistedOrder = eShop.Ordering.Domain.AggregatesModel.OrderAggregate.Order;
 
@@ -21,9 +24,11 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
 {
     private readonly WebApplicationFactory<Program> _webApplicationFactory;
     private readonly HttpClient _httpClient;
+    private readonly OrderingApiFixture _fixture;
 
     public OrderingApiTests(OrderingApiFixture fixture)
     {
+        _fixture = fixture;
         var handler = new ApiVersionHandler(new QueryStringApiVersionWriter(), new ApiVersion(1.0));
 
         _webApplicationFactory = fixture;
@@ -181,6 +186,40 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
         Assert.Equal(missing.Content.Headers.ContentLength, other.Content.Headers.ContentLength);
         Assert.Equal(missing.Headers.CacheControl?.ToString(), other.Headers.CacheControl?.ToString());
         Assert.Equal(missing.Headers.WwwAuthenticate.ToString(), other.Headers.WwwAuthenticate.ToString());
+    }
+
+    [Fact]
+    public async Task UnexpectedOrderQueryFailureReturns500AndLogsOnProductionKestrel()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var factory = new ProductionKestrelOrderingFactory(_fixture);
+        factory.StartServer();
+
+        Assert.Equal(Environments.Production,
+            factory.Services.GetRequiredService<IHostEnvironment>().EnvironmentName);
+        var server = factory.Services.GetRequiredService<IServer>();
+        var addresses = server.Features.Get<IServerAddressesFeature>();
+        Assert.NotNull(addresses);
+        var address = new Uri(Assert.Single(addresses.Addresses));
+        Assert.True(address.IsLoopback);
+        Assert.True(address.Port > 0);
+        Assert.Equal(Uri.UriSchemeHttp, address.Scheme);
+
+        using var handler = new ApiVersionHandler(new QueryStringApiVersionWriter(), new ApiVersion(1.0))
+        {
+            InnerHandler = new HttpClientHandler()
+        };
+        using var client = new HttpClient(handler) { BaseAddress = address };
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/orders/123");
+        request.Headers.Add("x-test-user", Guid.NewGuid().ToString());
+        using var response = await client.SendAsync(request, ct);
+
+        Assert.Equal(address, client.BaseAddress);
+        Assert.Equal(new Uri(address, "api/orders/123").GetLeftPart(UriPartial.Path),
+            request.RequestUri.GetLeftPart(UriPartial.Path));
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var logged = await factory.ServerError.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Same(factory.QueryFailure, logged);
     }
 
     [Fact]

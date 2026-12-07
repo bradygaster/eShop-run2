@@ -14,6 +14,26 @@ dotnet test --solution eShop.Web.slnf
 
 The Playwright browser journeys live in [`e2e`](../e2e) rather than in this directory; see the [root README](../README.md#running-tests).
 
+### Ordering error handling
+
+Run the focused Ordering suites from the repository root:
+
+```bash
+dotnet test --project tests/Ordering.UnitTests/Ordering.UnitTests.csproj
+dotnet test --project tests/Ordering.FunctionalTests/Ordering.FunctionalTests.csproj
+```
+
+Use the SDK selected by `global.json`, with package restore access. Functional tests
+require Docker or another OCI-compatible runtime for the existing PostgreSQL and
+Identity resources, plus permission to bind a local loopback port. The unexpected
+query failure regression uses a real Production Kestrel server on a dynamic port
+and requires HTTP 500 with an exception-bearing server error log. The ownership
+regressions still use the real query and PostgreSQL.
+
+Unexpected single-order query failures intentionally change from 404 to 500;
+missing and non-owned orders remain 404. Successful payloads, authentication and
+API versioning are unchanged; no error response body format is guaranteed.
+
 ## ClientApp tests
 
 Run the MAUI client unit tests (requires the MAUI workloads installed on the host):
