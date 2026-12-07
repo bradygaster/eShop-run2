@@ -1,19 +1,24 @@
 ﻿using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Asp.Versioning;
 using Asp.Versioning.Http;
 using eShop.Ordering.API.Application.Commands;
+using eShop.Ordering.API.Application.IntegrationEvents;
+using eShop.Ordering.API.Application.IntegrationEvents.Events;
 using eShop.Ordering.API.Application.Models;
 using eShop.Ordering.API.Application.Queries;
 using eShop.Ordering.Domain.AggregatesModel.BuyerAggregate;
 using eShop.Ordering.Domain.AggregatesModel.OrderAggregate;
 using eShop.Ordering.Infrastructure;
+using eShop.IntegrationEventLogEF;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Order = eShop.Ordering.API.Application.Queries.Order;
 using PersistedOrder = eShop.Ordering.Domain.AggregatesModel.OrderAggregate.Order;
@@ -235,6 +240,128 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
 
         // Assert
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CreateOrderPersistsOnlyCallerIdentityAndRejectsMissingSubject()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var factory = _webApplicationFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+            {
+                services.AddScoped<OrderingIntegrationEventService>();
+                services.Replace(ServiceDescriptor.Scoped<IOrderingIntegrationEventService,
+                    SaveOnlyOrderingIntegrationEventService>());
+            }));
+        using var client = factory.CreateDefaultClient(
+            new ApiVersionHandler(new QueryStringApiVersionWriter(), new ApiVersion(1.0)));
+        var caller = Guid.NewGuid().ToString();
+        var spoofed = Guid.NewGuid().ToString();
+        var body = new CreateOrderRequest(spoofed, "Spoofed name", "City", "123 Test Street",
+            "State", "Country", "12345", "pm_test_123", "unused",
+            [new BasketItem { ProductId = 12, ProductName = "Test product", UnitPrice = 10m, Quantity = 2 }]);
+
+        var before = await Snapshot();
+        foreach (var mode in new[] { "missing", "empty", "whitespace" })
+        {
+            using var rejected = await Post(caller, "Caller name", Guid.NewGuid(), subjectMode: mode);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            Assert.Equal("Authenticated user identity is missing.", await rejected.Content.ReadFromJsonAsync<string>(ct));
+            await AssertUnchanged(before);
+        }
+
+        var requestId = Guid.NewGuid();
+        using var created = await Post(caller, "Caller name", requestId);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        int orderId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+            var buyer = await context.Buyers.SingleAsync(b => b.IdentityGuid == caller, ct);
+            Assert.Equal("Caller name", buyer.Name);
+            var order = await context.Orders.Include(o => o.OrderItems).SingleAsync(o => o.BuyerId == buyer.Id, ct);
+            orderId = order.Id;
+            Assert.Equal(body.Street, order.Address.Street);
+            Assert.Equal(2, Assert.Single(order.OrderItems).Units);
+            Assert.False(await context.Buyers.AnyAsync(b => b.IdentityGuid == spoofed, ct));
+            var entries = await context.Set<IntegrationEventLogEntry>()
+                .Where(e => e.EventTypeName == typeof(OrderStartedIntegrationEvent).FullName).ToListAsync(ct);
+            var events = entries.Select(e => JsonSerializer.Deserialize<OrderStartedIntegrationEvent>(e.Content)).ToList();
+            Assert.Single(events, e => e.UserId == caller);
+            Assert.DoesNotContain(events, e => e.UserId == spoofed);
+        }
+        Assert.Contains(await OrdersFor(caller), o => o.OrderNumber == orderId);
+        Assert.DoesNotContain(await OrdersFor(spoofed), o => o.OrderNumber == orderId);
+        var after = await Snapshot();
+        Assert.Equal(before.Buyers.Length + 1, after.Buyers.Length);
+        Assert.Equal(before.Orders.Length + 1, after.Orders.Length);
+        var callerEvents = after.Events.Except(before.Events).ToArray();
+        Assert.NotEmpty(callerEvents);
+
+        using var replay = await Post(caller, "Caller name", requestId);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        await AssertUnchanged(after);
+
+        body = body with { UserId = caller, UserName = "New caller name" };
+        using var matching = await Post(caller, "New caller name", Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.OK, matching.StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+            Assert.Equal("Caller name", (await context.Buyers.SingleAsync(b => b.IdentityGuid == caller, ct)).Name);
+        }
+
+        foreach (var mode in new[] { "missing", "empty", "whitespace" })
+        {
+            var fallbackCaller = Guid.NewGuid().ToString();
+            using var fallback = await Post(fallbackCaller, "Ignored name", Guid.NewGuid(), nameMode: mode);
+            Assert.Equal(HttpStatusCode.OK, fallback.StatusCode);
+            await using var scope = factory.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+            var buyer = await context.Buyers.SingleAsync(b => b.IdentityGuid == fallbackCaller, ct);
+            Assert.Equal(fallbackCaller, buyer.Name);
+            Assert.True(await context.Orders.AnyAsync(o => o.BuyerId == buyer.Id, ct));
+        }
+
+        async Task<HttpResponseMessage> Post(string user, string name, Guid id,
+            string subjectMode = "default", string nameMode = "default")
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/orders") { Content = JsonContent.Create(body) };
+            request.Headers.Add("x-requestid", id.ToString());
+            request.Headers.Add("x-test-user", user);
+            request.Headers.Add("x-test-name", name);
+            request.Headers.Add("x-test-subject-mode", subjectMode);
+            request.Headers.Add("x-test-name-mode", nameMode);
+            return await client.SendAsync(request, ct);
+        }
+
+        async Task<List<OrderSummary>> OrdersFor(string user)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "api/orders");
+            request.Headers.Add("x-test-user", user);
+            using var response = await client.SendAsync(request, ct);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var orders = await response.Content.ReadFromJsonAsync<List<OrderSummary>>(ct);
+            Assert.NotNull(orders);
+            return orders;
+        }
+
+        async Task<(int[] Buyers, int[] Orders, Guid[] Events)> Snapshot()
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+            return (await context.Buyers.OrderBy(b => b.Id).Select(b => b.Id).ToArrayAsync(ct),
+                await context.Orders.OrderBy(o => o.Id).Select(o => o.Id).ToArrayAsync(ct),
+                await context.Set<IntegrationEventLogEntry>().OrderBy(e => e.EventId).Select(e => e.EventId).ToArrayAsync(ct));
+        }
+
+        async Task AssertUnchanged((int[] Buyers, int[] Orders, Guid[] Events) expected)
+        {
+            var actual = await Snapshot();
+            Assert.Equal(expected.Buyers, actual.Buyers);
+            Assert.Equal(expected.Orders, actual.Orders);
+            Assert.Equal(expected.Events, actual.Events);
+        }
     }
 
     [Fact]

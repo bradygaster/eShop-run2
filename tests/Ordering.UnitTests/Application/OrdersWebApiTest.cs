@@ -2,6 +2,7 @@
 
 using Microsoft.AspNetCore.Http.HttpResults;
 using eShop.Ordering.API.Application.Queries;
+using eShop.Ordering.API.Application.Models;
 using Order = eShop.Ordering.API.Application.Queries.Order;
 using NSubstitute.ExceptionExtensions;
 
@@ -20,6 +21,102 @@ public class OrdersWebApiTest
         _identityServiceMock = Substitute.For<IIdentityService>();
         _loggerMock = Substitute.For<ILogger<OrderServices>>();
     }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Create_order_uses_caller_identity_and_preserves_payload(bool matchingBody)
+    {
+        _identityServiceMock.GetUserIdentity().Returns("caller");
+        _identityServiceMock.GetUserName().Returns("Caller name");
+        IdentifiedCommand<CreateOrderCommand, bool> sent = null;
+        _mediatorMock.Send(Arg.Any<IdentifiedCommand<CreateOrderCommand, bool>>(), default)
+            .Returns(call =>
+            {
+                sent = call.Arg<IdentifiedCommand<CreateOrderCommand, bool>>();
+                return true;
+            });
+        var requestId = Guid.NewGuid();
+        var request = CreateRequest(matchingBody ? "caller" : "spoofed",
+            matchingBody ? "Caller name" : "Spoofed name");
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CreateOrderAsync(requestId, request, services);
+
+        Assert.IsInstanceOfType<Ok>(result.Result);
+        Assert.IsNotNull(sent);
+        Assert.AreEqual(requestId, sent.Id);
+        Assert.AreEqual("caller", sent.Command.UserId);
+        Assert.AreEqual("Caller name", sent.Command.UserName);
+        Assert.AreEqual(request.City, sent.Command.City);
+        Assert.AreEqual(request.Street, sent.Command.Street);
+        Assert.AreEqual(request.State, sent.Command.State);
+        Assert.AreEqual(request.Country, sent.Command.Country);
+        Assert.AreEqual(request.ZipCode, sent.Command.ZipCode);
+        Assert.AreEqual(request.PaymentToken, sent.Command.PaymentToken);
+        var item = sent.Command.OrderItems.Single();
+        Assert.AreEqual(12, item.ProductId);
+        Assert.AreEqual("Test product", item.ProductName);
+        Assert.AreEqual(10m, item.UnitPrice);
+        Assert.AreEqual(2, item.Units);
+        Assert.AreEqual("/test.png", item.PictureUrl);
+        await _mediatorMock.Received(1).Send(Arg.Any<IdentifiedCommand<CreateOrderCommand, bool>>(), default);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow(" \t ")]
+    public async Task Create_order_rejects_missing_subject_without_dispatch(string subject)
+    {
+        _identityServiceMock.GetUserIdentity().Returns(subject);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CreateOrderAsync(Guid.NewGuid(), CreateRequest(), services);
+
+        var badRequest = Assert.IsInstanceOfType<BadRequest<string>>(result.Result);
+        Assert.AreEqual("Authenticated user identity is missing.", badRequest.Value);
+        Assert.IsFalse(_mediatorMock.ReceivedCalls().Any());
+        Assert.IsTrue(_loggerMock.ReceivedCalls().Any(call =>
+            call.GetMethodInfo().Name == "Log" && call.GetArguments()[0].Equals(LogLevel.Warning)));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow(" \t ")]
+    public async Task Create_order_uses_trusted_subject_when_name_is_missing(string name)
+    {
+        _identityServiceMock.GetUserIdentity().Returns("caller");
+        _identityServiceMock.GetUserName().Returns(name);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CreateOrderAsync(Guid.NewGuid(), CreateRequest(), services);
+
+        Assert.IsInstanceOfType<Ok>(result.Result);
+        await _mediatorMock.Received(1).Send(Arg.Is<IdentifiedCommand<CreateOrderCommand, bool>>(
+            command => command.Command.UserId == "caller" && command.Command.UserName == "caller"), default);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("caller")]
+    public async Task Create_order_keeps_empty_request_id_precedence(string subject)
+    {
+        _identityServiceMock.GetUserIdentity().Returns(subject);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CreateOrderAsync(Guid.Empty, CreateRequest(), services);
+
+        var badRequest = Assert.IsInstanceOfType<BadRequest<string>>(result.Result);
+        Assert.AreEqual("RequestId is missing.", badRequest.Value);
+        Assert.IsFalse(_mediatorMock.ReceivedCalls().Any());
+    }
+
+    private static CreateOrderRequest CreateRequest(string userId = "spoofed", string userName = "Spoofed name")
+        => new(userId, userName, "City", "Street", "State", "Country", "12345", "pm_test_123", "unused",
+            [new BasketItem { ProductId = 12, ProductName = "Test product", UnitPrice = 10m,
+                Quantity = 2, PictureUrl = "/test.png" }]);
 
     [TestMethod]
     public async Task Cancel_order_with_requestId_success()
