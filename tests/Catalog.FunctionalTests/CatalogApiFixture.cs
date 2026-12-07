@@ -19,8 +19,8 @@ public sealed class CatalogApiFixture : WebApplicationFactory<Program>, IAsyncLi
         var options = new DistributedApplicationOptions { AssemblyName = typeof(CatalogApiFixture).Assembly.FullName, DisableDashboard = true };
         var appBuilder = DistributedApplication.CreateBuilder(options);
         Postgres = appBuilder.AddPostgres("CatalogDB")
-            .WithImage("ankane/pgvector")
-            .WithImageTag("latest");
+            .WithImage("pgvector/pgvector")
+            .WithImageTag("0.8.7-pg15");
         _app = appBuilder.Build();
     }
 

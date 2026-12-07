@@ -3,3 +3,21 @@
 This directory contains a collection of unit and functional tests for validating the behavior of various components in the eShop application.
 
 **NOTE:** Functional tests in this leverage the Aspire host to spin up test containers and require that Docker be running as a pre-requisite.
+
+## Catalog functional tests
+
+`tests/Catalog.FunctionalTests` starts a fresh, throwaway PostgreSQL container from `pgvector/pgvector:0.8.7-pg15` (PostgreSQL major 15, pgvector 0.8.7). The fixture declares no volume or mount, so it only ever uses newly created storage and never attaches retained data. Tests clean up only the rows they create.
+
+Prerequisite: a running container engine (for example Docker).
+
+Run the full suite:
+
+```
+dotnet test --project tests/Catalog.FunctionalTests/Catalog.FunctionalTests.csproj --no-progress --output detailed
+```
+
+Coverage:
+- `CatalogVectorTests` checks the PostgreSQL major version, the installed `vector` extension version, cosine distance operations, and API v1/v2 semantic ordering and pagination. A deterministic test `ICatalogAI` supplies the embeddings, so no embedding provider is needed.
+- The existing `CatalogApiTests` semantic test covers the no-AI fallback to name search.
+
+The persistent AppHost database image is intentionally unchanged; moving it requires a separate data-preserving design.
