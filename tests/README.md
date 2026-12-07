@@ -56,6 +56,14 @@ and stored payloads, and empty rejection bodies with no stored hook.
 This redaction applies to the diagnostic log only; accepted response payloads and
 stored hooks still retain their existing `Token` field.
 
+The webhook grant check (`GrantUrlTesterService`, which sends the `OPTIONS` request
+when a subscription is created) follows the same rule. Its two log messages report
+`TokenSupplied`, `TokenMatched` and the response `StatusCode` instead of the grant URL
+or the supplied and echoed tokens. [`GrantUrlTesterServiceTests`](Application.UnitTests/GrantUrlTesterServiceTests.cs)
+covers matching, mismatching, missing and empty tokens, checks that neither the URL nor
+any token appears in the log, and confirms the `OPTIONS` request still carries the
+original URL and `X-eshop-whtoken` header; it runs in the same command as above.
+
 ## ClientApp tests
 
 Run the MAUI client unit tests (requires the MAUI workloads installed on the host):
