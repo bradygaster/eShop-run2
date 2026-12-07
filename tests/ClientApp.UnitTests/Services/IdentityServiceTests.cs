@@ -4,6 +4,7 @@ using Duende.IdentityModel.OidcClient.Browser;
 using eShop.ClientApp.Models.Token;
 using eShop.ClientApp.Services.Identity;
 using ClientApp.UnitTests.Mocks;
+using IBrowser = Duende.IdentityModel.OidcClient.Browser.IBrowser;
 
 namespace ClientApp.UnitTests.Services;
 
