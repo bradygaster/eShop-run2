@@ -106,6 +106,34 @@ public sealed class OrderingApiTests : IClassFixture<OrderingApiFixture>
     }
 
     [Fact]
+    public async Task GetOrderIsScopedToOwner()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var item = new BasketItem { Id = "1", ProductId = 12, ProductName = "Test", UnitPrice = 10, OldUnitPrice = 9, Quantity = 1, PictureUrl = null };
+        var orderRequest = new CreateOrderRequest(AutoAuthorizeMiddleware.IDENTITY_ID, "TestUser", null, null, null, null, null, "pm_test_123", null, new List<BasketItem> { item });
+        var content = new StringContent(JsonSerializer.Serialize(orderRequest), UTF8Encoding.UTF8, "application/json")
+        {
+            Headers = { { "x-requestid", Guid.NewGuid().ToString() } }
+        };
+        var created = await _httpClient.PostAsync("api/orders", content, ct);
+        created.EnsureSuccessStatusCode();
+
+        var listJson = await _httpClient.GetStringAsync("api/orders", ct);
+        var orders = JsonSerializer.Deserialize<List<OrderSummary>>(listJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var orderId = orders!.Max(o => o.OrderNumber);
+
+        var owner = await _httpClient.GetAsync($"api/orders/{orderId}", ct);
+        var otherRequest = new HttpRequestMessage(HttpMethod.Get, $"api/orders/{orderId}");
+        otherRequest.Headers.Add("x-test-user", Guid.NewGuid().ToString());
+        var other = await _httpClient.SendAsync(otherRequest, ct);
+        var missing = await _httpClient.GetAsync("api/orders/999999", ct);
+
+        Assert.Equal(HttpStatusCode.OK, owner.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task AddNewEmptyOrder()
     {
         // Act
