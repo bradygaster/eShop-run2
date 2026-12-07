@@ -98,6 +98,12 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+On Linux, replace `npx playwright install chromium` above with the following command to install Chromium's system dependencies as well, matching the [browser-test workflow](.github/workflows/playwright.yml). Installing OS packages may require elevated privileges.
+
+```console
+npx playwright install --with-deps chromium
+```
+
 ### Optional: AI Chatbot with Microsoft Foundry
 
 This option provisions a Microsoft Foundry resource during local development, so first authenticate to Azure and configure the subscription and location:
