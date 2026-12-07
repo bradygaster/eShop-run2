@@ -7,6 +7,7 @@ using Asp.Versioning.Http;
 using eShop.Catalog.API.Model;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi;
 
 namespace eShop.Catalog.FunctionalTests;
 
@@ -24,6 +25,25 @@ public sealed class CatalogApiTests : IClassFixture<CatalogApiFixture>
     {
         var handler = new ApiVersionHandler(new QueryStringApiVersionWriter(), apiVersion);
         return _webApplicationFactory.CreateDefaultClient(handler);
+    }
+
+    [Theory]
+    [InlineData("v1", "1.0", "/api/catalog/items/by/{name}", "/api/catalog/items/withsemanticrelevance")]
+    [InlineData("v2", "2.0", "/api/catalog/items/withsemanticrelevance", "/api/catalog/items/by/{name}")]
+    public async Task GetOpenApiDocumentRespectsApiVersion(string documentName, string expectedVersion, string includedPath, string excludedPath)
+    {
+        using var client = _webApplicationFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        using var response = await client.GetAsync($"/openapi/{documentName}.json", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var stream = await response.Content.ReadAsStreamAsync(TestContext.Current.CancellationToken);
+        var result = await OpenApiDocument.LoadAsync(stream, "json", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.Document);
+        Assert.Empty(result.Diagnostic.Errors);
+        Assert.Equal(expectedVersion, result.Document.Info.Version);
+        Assert.True(result.Document.Paths.ContainsKey(includedPath));
+        Assert.False(result.Document.Paths.ContainsKey(excludedPath));
     }
 
     [Theory]
