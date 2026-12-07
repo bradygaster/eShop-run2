@@ -108,13 +108,16 @@ On other Linux distributions, such as Fedora, `--with-deps` cannot install the r
 
 ### Reading orders
 
-`GET /api/orders/{orderId}` returns an order only when its buyer identity matches
-the authenticated caller's `sub`. A missing order and an order belonging to another
-buyer both return HTTP 404. `GET /api/orders` also lists only the caller's orders.
+`GET /api/orders/{orderId}?api-version=1.0` returns an order only when its buyer
+identity matches the authenticated caller's `sub`. A missing order and an order
+belonging to another buyer both return HTTP 404. `GET /api/orders?api-version=1.0`
+also lists only the caller's orders. The Ordering API does not assume a default
+version, so requests must include `api-version=1.0`.
 
-Unexpected single-order query failures propagate as server errors (HTTP 500), not
-HTTP 404; clients should not interpret those failures as a missing order. No error
-response body format is guaranteed. See the [Ordering test guidance](tests/README.md#ordering-error-handling)
+The single-order endpoint maps any `KeyNotFoundException` from the order query or
+identity lookup to HTTP 404. Other exceptions propagate as server errors (HTTP 500);
+clients should not interpret those failures as a missing order. No error response
+body format is guaranteed. See the [Ordering test guidance](tests/README.md#ordering-error-handling)
 for the ownership and error-handling regression coverage.
 
 ### Order creation identity
