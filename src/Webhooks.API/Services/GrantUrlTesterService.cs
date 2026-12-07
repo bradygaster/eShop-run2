@@ -14,17 +14,20 @@ class GrantUrlTesterService(IHttpClientFactory factory, ILogger<IGrantUrlTesterS
         var msg = new HttpRequestMessage(HttpMethod.Options, url);
         msg.Headers.Add("X-eshop-whtoken", token);
 
-        logger.LogInformation("Sending the OPTIONS message to {Url} with token \"{Token}\"", url, token ?? string.Empty);
+        var tokenExpected = string.IsNullOrWhiteSpace(token) ? null : token;
+        var tokenSupplied = tokenExpected is not null;
+
+        logger.LogInformation("Sending the OPTIONS grant check. Token supplied: {TokenSupplied}", tokenSupplied);
 
         try
         {
             var response = await client.SendAsync(msg);
             var tokenReceived = response.Headers.TryGetValues("X-eshop-whtoken", out var tokenValues) ? tokenValues.FirstOrDefault() : null;
-            var tokenExpected = string.IsNullOrWhiteSpace(token) ? null : token;
+            var tokenMatched = tokenReceived == tokenExpected;
 
-            logger.LogInformation("Response code is {StatusCode} for url {Url} and token in header was {TokenReceived} (expected token was {TokenExpected})", response.StatusCode, url, tokenReceived, tokenExpected);
+            logger.LogInformation("Grant check response code is {StatusCode}. Token supplied: {TokenSupplied}. Token matched: {TokenMatched}", response.StatusCode, tokenSupplied, tokenMatched);
 
-            return response.IsSuccessStatusCode && tokenReceived == tokenExpected;
+            return response.IsSuccessStatusCode && tokenMatched;
         }
         catch (Exception ex)
         {
