@@ -54,5 +54,32 @@ public sealed class CatalogApiFixture : WebApplicationFactory<Program>, IAsyncLi
     {
         await _app.StartAsync();
         _postgresConnectionString = await Postgres.Resource.GetConnectionStringAsync();
+        await VerifyFreshStorageAsync();
+    }
+
+    public string ResolvedImage { get; private set; }
+
+    // Runs before the application migrates or seeds, so retained data is never written to.
+    private async Task VerifyFreshStorageAsync()
+    {
+        var image = Postgres.Resource.Annotations.OfType<ContainerImageAnnotation>().Last();
+        ResolvedImage = $"{image.Registry}/{image.Image}:{image.Tag}".TrimStart('/');
+
+        if (Postgres.Resource.Annotations.OfType<ContainerMountAnnotation>().Any())
+        {
+            throw new InvalidOperationException("The Catalog test PostgreSQL resource must not declare a mount.");
+        }
+
+        var csb = new Npgsql.NpgsqlConnectionStringBuilder(_postgresConnectionString);
+        await using var connection = new Npgsql.NpgsqlConnection(csb.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'";
+        var userDatabases = Convert.ToInt32(await command.ExecuteScalarAsync());
+        if (userDatabases != 0)
+        {
+            throw new InvalidOperationException(
+                $"Expected fresh PostgreSQL storage for {ResolvedImage} but found {userDatabases} pre-existing database(s); refusing to run without touching them.");
+        }
     }
 }

@@ -98,11 +98,14 @@ public sealed class CatalogVectorTests : IClassFixture<CatalogApiFixture>
         var handler = new ApiVersionHandler(new QueryStringApiVersionWriter(), new ApiVersion(version));
         using var client = factory.CreateDefaultClient(handler);
 
+        var created = new List<int>();
         try
         {
             // The far item is created first so insertion order cannot explain the result order.
             await CreateItemAsync(client, farId, FarName);
+            created.Add(farId);
             await CreateItemAsync(client, nearId, NearName);
+            created.Add(nearId);
 
             var firstPage = await GetSemanticPageAsync(client, version, pageIndex: 0);
             var secondPage = await GetSemanticPageAsync(client, version, pageIndex: 1);
@@ -116,9 +119,11 @@ public sealed class CatalogVectorTests : IClassFixture<CatalogApiFixture>
         }
         finally
         {
-            foreach (var id in new[] { nearId, farId })
+            // Only rows this test created are deleted; CancellationToken.None keeps cleanup from being skipped.
+            foreach (var id in created)
             {
-                await client.DeleteAsync($"/api/catalog/items/{id}", TestContext.Current.CancellationToken);
+                var response = await client.DeleteAsync($"/api/catalog/items/{id}", CancellationToken.None);
+                response.EnsureSuccessStatusCode();
             }
         }
     }

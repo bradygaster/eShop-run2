@@ -6,13 +6,13 @@ This directory contains a collection of unit and functional tests for validating
 
 ## Catalog functional tests
 
-`tests/Catalog.FunctionalTests` starts a fresh, throwaway PostgreSQL container from `pgvector/pgvector:0.8.7-pg15` (PostgreSQL major 15, pgvector 0.8.7). The fixture declares no volume or mount, so it only ever uses newly created storage and never attaches retained data. Tests clean up only the rows they create.
+`tests/Catalog.FunctionalTests` starts a fresh, throwaway PostgreSQL container from `pgvector/pgvector:0.8.7-pg15` (PostgreSQL major 15, pgvector 0.8.7). Before the application migrates or seeds, the fixture verifies the newly created server has no pre-existing user databases and fails the run otherwise; it never operates on retained data. The resolved image (registry, name, tag) is exposed as `CatalogApiFixture.ResolvedImage`. Tests clean up only the rows they create.
 
 Prerequisite: a running container engine (for example Docker).
 
 Run the full suite:
 
-```
+```bash
 dotnet test --project tests/Catalog.FunctionalTests/Catalog.FunctionalTests.csproj --no-progress --output detailed
 ```
 
