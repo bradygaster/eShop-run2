@@ -98,6 +98,19 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+### Order creation identity
+
+For both WebApp and MAUI, `POST /api/orders` keeps the existing request contract:
+`UserId` and `UserName` are accepted but ignored, and `Buyer` remains unchanged and unused.
+The authenticated caller's `sub` identifies the buyer; the principal's name supplies
+the name for a fresh buyer, falling back only to the trusted subject if the name is
+absent or blank. Existing buyer names are retained, so a fresh buyer's name may
+differ from the body display name. Body/caller mismatches are not rejected.
+
+After the existing `x-requestid` validation, a missing, empty or whitespace subject
+returns HTTP 400 without creating a buyer, order or outbox event. WebApp and MAUI
+can continue sending their existing payloads; neither client needs a contract change.
+
 ### Optional: AI Chatbot with Microsoft Foundry
 
 This option provisions a Microsoft Foundry resource during local development, so first authenticate to Azure and configure the subscription and location:

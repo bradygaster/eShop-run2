@@ -18,12 +18,31 @@ class AutoAuthorizeMiddleware
             ? user.ToString()
             : IDENTITY_ID;
 
-        identity.AddClaim(new Claim("sub", userId));
-        identity.AddClaim(new Claim("unique_name", userId));
-        identity.AddClaim(new Claim(ClaimTypes.Name, userId));
+        var userName = httpContext.Request.Headers.TryGetValue("x-test-name", out var name)
+            ? name.ToString()
+            : userId;
+        var subject = ClaimValue("x-test-subject-mode", userId);
+        userName = ClaimValue("x-test-name-mode", userName);
+        if (subject != null)
+        {
+            identity.AddClaim(new Claim("sub", subject));
+        }
+        if (userName != null)
+        {
+            identity.AddClaim(new Claim("unique_name", userName));
+            identity.AddClaim(new Claim(ClaimTypes.Name, userName));
+        }
 
-        httpContext.User.AddIdentity(identity);
+        httpContext.User = new ClaimsPrincipal(identity);
 
         await _next.Invoke(httpContext);
+
+        string ClaimValue(string header, string defaultValue) => httpContext.Request.Headers[header].ToString() switch
+        {
+            "missing" => null,
+            "empty" => "",
+            "whitespace" => " \t ",
+            _ => defaultValue
+        };
     }
 }
