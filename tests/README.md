@@ -40,10 +40,10 @@ API versioning are unchanged; no error response body format is guaranteed.
 outcomes, request-ID precedence, no dispatch on rejection and unexpected lookup
 failures. `Ordering.FunctionalTests` (`OrderCancellationTests`) uses real PostgreSQL
 to cover ownership, matching 404 responses, missing/blank subjects, request-ID
-persistence, owner replay, a stale-state race (order becomes Paid after the ownership
-check) and payment-failure cancellation without an HTTP identity, asserting domain
-events and outbox entries. Use the focused commands above; broker delivery is not
-covered.
+persistence, owner replay, rejection of a different buyer replaying the owner's
+request ID, a stale-state race (order becomes Paid after the ownership check) and
+payment-failure cancellation without an HTTP identity, asserting domain events and
+outbox entries. Use the focused commands above; broker delivery is not covered.
 
 ### Webhook receiver diagnostics
 

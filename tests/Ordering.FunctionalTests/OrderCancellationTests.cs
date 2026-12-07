@@ -74,6 +74,37 @@ public sealed class OrderCancellationTests : IClassFixture<OrderingApiFixture>, 
     }
 
     [Fact]
+    public async Task ForeignBuyerCannotReplayOwnersRequestId()
+    {
+        var (owner, orderId) = await SeedOrderAsync();
+        var (foreignBuyer, _) = await SeedOrderAsync();
+        var requestId = Guid.NewGuid();
+
+        using var ownerResponse = await CancelAsync(orderId, requestId, owner);
+        Assert.Equal(HttpStatusCode.OK, ownerResponse.StatusCode);
+
+        var originalRequest = await RequestAsync(requestId);
+        var originalEventCount = _cancelledOrders.Count(id => id == orderId);
+        Assert.Equal(1, originalEventCount);
+        var originalOutbox = Assert.Single(await CancelledOutboxAsync(orderId));
+
+        using var foreignResponse = await CancelAsync(orderId, requestId, foreignBuyer);
+
+        Assert.Equal(HttpStatusCode.NotFound, foreignResponse.StatusCode);
+        Assert.Equal(OrderStatus.Cancelled, await StatusAsync(orderId));
+        var request = await RequestAsync(requestId);
+        Assert.Equal((originalRequest.Id, originalRequest.Name, originalRequest.Time),
+            (request.Id, request.Name, request.Time));
+        Assert.Equal(originalEventCount, _cancelledOrders.Count(id => id == orderId));
+        var outbox = Assert.Single(await CancelledOutboxAsync(orderId));
+        Assert.Equal(
+            (originalOutbox.EventId, originalOutbox.EventTypeName, originalOutbox.State, originalOutbox.TimesSent,
+                originalOutbox.CreationTime, originalOutbox.Content, originalOutbox.TransactionId),
+            (outbox.EventId, outbox.EventTypeName, outbox.State, outbox.TimesSent,
+                outbox.CreationTime, outbox.Content, outbox.TransactionId));
+    }
+
+    [Fact]
     public async Task ForeignAndMissingOrdersAreIndistinguishableAndNotDispatched()
     {
         var (owner, orderId) = await SeedOrderAsync();
@@ -205,6 +236,14 @@ public sealed class OrderCancellationTests : IClassFixture<OrderingApiFixture>, 
         await using var scope = _factory.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<OrderingContext>();
         return await context.Set<ClientRequest>().AnyAsync(r => r.Id == requestId, TestContext.Current.CancellationToken);
+    }
+
+    private async Task<ClientRequest> RequestAsync(Guid requestId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<OrderingContext>();
+        return await context.Set<ClientRequest>().AsNoTracking()
+            .SingleAsync(r => r.Id == requestId, TestContext.Current.CancellationToken);
     }
 
     private async Task<List<IntegrationEventLogEntry>> CancelledOutboxAsync(int orderId)
