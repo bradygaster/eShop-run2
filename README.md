@@ -120,6 +120,17 @@ clients should not interpret those failures as a missing order. No error respons
 body format is guaranteed. See the [Ordering test guidance](tests/README.md#ordering-error-handling)
 for the ownership and error-handling regression coverage.
 
+### Cancelling orders
+
+`PUT /api/orders/cancel?api-version=1.0` cancels an order only for the buyer who
+owns it; ownership is checked against the caller's `sub` before the cancellation
+command is dispatched. A nonexistent order, an order owned by another buyer, and a
+missing, empty or whitespace `sub` all return the same HTTP 404. This intentionally
+changes the previous 500 for a nonexistent order. An empty `x-requestid` still
+returns HTTP 400 first, and rejected requests do not record the request ID or change
+the order. Other lookup failures propagate as server errors. The request body and
+header are unchanged, and the internal payment-failure cancellation is unaffected.
+
 ### Order creation identity
 
 For both WebApp and MAUI, `POST /api/orders` keeps the existing request contract:

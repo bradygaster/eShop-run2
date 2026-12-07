@@ -17,7 +17,7 @@ public static class OrdersApi
         return api;
     }
 
-    public static async Task<Results<Ok, BadRequest<string>, ProblemHttpResult>> CancelOrderAsync(
+    public static async Task<Results<Ok, BadRequest<string>, NotFound, ProblemHttpResult>> CancelOrderAsync(
         [FromHeader(Name = "x-requestid")] Guid requestId,
         CancelOrderCommand command,
         [AsParameters] OrderServices services)
@@ -25,6 +25,21 @@ public static class OrdersApi
         if (requestId == Guid.Empty)
         {
             return TypedResults.BadRequest("Empty GUID is not valid for request ID");
+        }
+
+        var subject = services.IdentityService.GetUserIdentity();
+        if (string.IsNullOrWhiteSpace(subject))
+        {
+            return TypedResults.NotFound();
+        }
+
+        try
+        {
+            await services.Queries.GetOrderAsync(command.OrderNumber, subject);
+        }
+        catch (KeyNotFoundException)
+        {
+            return TypedResults.NotFound();
         }
 
         var requestCancelOrder = new IdentifiedCommand<CancelOrderCommand, bool>(command, requestId);

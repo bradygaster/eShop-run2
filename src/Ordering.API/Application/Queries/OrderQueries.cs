@@ -6,6 +6,7 @@ public class OrderQueries(OrderingContext context)
     public async Task<Order> GetOrderAsync(int id, string userId)
     {
         var order = await context.Orders
+            .AsNoTracking()
             .Include(o => o.OrderItems)
             .FirstOrDefaultAsync(o => o.Id == id && o.Buyer.IdentityGuid == userId);
       

@@ -122,6 +122,8 @@ public class OrdersWebApiTest
     public async Task Cancel_order_with_requestId_success()
     {
         // Arrange
+        _identityServiceMock.GetUserIdentity().Returns("owner");
+        _orderQueriesMock.GetOrderAsync(1, "owner").Returns(new Order());
         _mediatorMock.Send(Arg.Any<IdentifiedCommand<CancelOrderCommand, bool>>(), default)
             .Returns(Task.FromResult(true));
 
@@ -131,6 +133,57 @@ public class OrdersWebApiTest
 
         // Assert
         Assert.IsInstanceOfType<Ok>(result.Result);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("   ")]
+    public async Task Cancel_order_returns_not_found_for_missing_subject(string subject)
+    {
+        _identityServiceMock.GetUserIdentity().Returns(subject);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services);
+
+        Assert.IsInstanceOfType<NotFound>(result.Result);
+        Assert.IsFalse(_mediatorMock.ReceivedCalls().Any());
+    }
+
+    [TestMethod]
+    public async Task Cancel_order_returns_not_found_without_dispatch_for_foreign_or_missing_order()
+    {
+        _identityServiceMock.GetUserIdentity().Returns("caller");
+        _orderQueriesMock.GetOrderAsync(1, "caller").Throws(new KeyNotFoundException());
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services);
+
+        Assert.IsInstanceOfType<NotFound>(result.Result);
+        Assert.IsFalse(_mediatorMock.ReceivedCalls().Any());
+    }
+
+    [TestMethod]
+    public async Task Cancel_order_propagates_unexpected_lookup_failure()
+    {
+        _identityServiceMock.GetUserIdentity().Returns("caller");
+        _orderQueriesMock.GetOrderAsync(1, "caller").Throws(new InvalidOperationException("db down"));
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => OrdersApi.CancelOrderAsync(Guid.NewGuid(), new CancelOrderCommand(1), services));
+        Assert.IsFalse(_mediatorMock.ReceivedCalls().Any());
+    }
+
+    [TestMethod]
+    public async Task Cancel_order_bad_request_takes_precedence_over_missing_subject()
+    {
+        _identityServiceMock.GetUserIdentity().Returns((string)null);
+        var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
+
+        var result = await OrdersApi.CancelOrderAsync(Guid.Empty, new CancelOrderCommand(1), services);
+
+        Assert.IsInstanceOfType<BadRequest<string>>(result.Result);
     }
 
     [TestMethod]
@@ -261,6 +314,8 @@ public class OrdersWebApiTest
     [TestMethod]
     public async Task Cancel_order_returns_problem_when_command_fails()
     {
+        _identityServiceMock.GetUserIdentity().Returns("owner");
+        _orderQueriesMock.GetOrderAsync(1, "owner").Returns(new Order());
         _mediatorMock.Send(Arg.Any<IdentifiedCommand<CancelOrderCommand, bool>>(), default)
             .Returns(Task.FromResult(false));
         var services = new OrderServices(_mediatorMock, _orderQueriesMock, _identityServiceMock, _loggerMock);
