@@ -98,6 +98,14 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
+On [supported Ubuntu/Debian Linux hosts](https://playwright.dev/docs/intro#system-requirements), replace `npx playwright install chromium` above with the following command to install Chromium's system dependencies as well, matching the [browser-test workflow](.github/workflows/playwright.yml). Installing OS packages may require elevated privileges.
+
+```console
+npx playwright install --with-deps chromium
+```
+
+On other Linux distributions, such as Fedora, `--with-deps` cannot install the required packages because it uses `apt-get`. Run these browser-test steps in a supported Ubuntu/Debian virtual machine with the repository's prerequisites installed instead.
+
 ### Reading orders
 
 `GET /api/orders/{orderId}` returns an order only when its buyer identity matches
