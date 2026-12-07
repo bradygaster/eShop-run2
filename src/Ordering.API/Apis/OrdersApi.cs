@@ -82,7 +82,7 @@ public static class OrdersApi
             var order = await services.Queries.GetOrderAsync(orderId, services.IdentityService.GetUserIdentity());
             return TypedResults.Ok(order);
         }
-        catch
+        catch (KeyNotFoundException)
         {
             return TypedResults.NotFound();
         }
