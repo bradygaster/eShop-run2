@@ -101,15 +101,21 @@ OCI-compatible container engine:
 dotnet test --project tests/Catalog.FunctionalTests/Catalog.FunctionalTests.csproj --no-progress --output detailed
 ```
 
-Before application migration or seeding, the fixture rejects mounted or persistent
-storage, unexpected databases (including custom templates), non-default template
-settings, and user relations in `postgres` and `template1`. PostgreSQL's normally
-non-connectable `template0` is assumed pristine; the guard does not change or inspect
-it. Startup/health checks have a five-minute deadline and fail promptly for unavailable
-resources. Cleanup owns only the fixture's session container and successfully created
-test rows; retained data is never deleted or reseeded. The orchestrator-reported image
-reference is checked, not an immutable digest. Database tests observe the
-server/extension versions and known 384-dimensional cosine operations.
+The fixture places PostgreSQL's data directory at a unique path in the container's
+writable layer, outside the image's default volume. It uses the Docker or Podman CLI
+to verify that the image-created volume is anonymous and exclusive to the fixture,
+and verifies that the volume is empty. Before application migration or seeding, it
+checks the effective mounts, rejects persistent or mounted data storage, unexpected
+databases (including custom templates), non-default template settings, and user
+relations in `postgres` and both templates. To inspect the normally
+non-connectable `template0` without changing it, the fixture copies it into a uniquely
+named database on the verified disposable layer. The fixture tracks these probe
+databases and leaves their cleanup to its session container. Startup/health checks
+have a five-minute deadline and fail promptly for unavailable resources. Cleanup owns
+only the fixture's session container and successfully created test rows; retained data
+is never deleted or reseeded. The orchestrator-reported image reference is checked,
+not an immutable digest. Database tests observe the server/extension versions and
+known 384-dimensional cosine operations.
 
 The shared host disables AI explicitly. Derived hosts use deterministic embeddings,
 check that seed rows are neither duplicated nor re-embedded, and exercise both API

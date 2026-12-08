@@ -55,7 +55,7 @@ public sealed class CatalogVectorTests(CatalogApiFixture fixture) : IClassFixtur
         var ids = await context.CatalogItems.OrderBy(i => i.Id).Select(i => i.Id).ToArrayAsync(TestContext.Current.CancellationToken);
         Assert.NotEmpty(ids);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            CatalogApiFixture.EnsureEmptyStorageAsync(fixture.PostgresConnectionString, TestContext.Current.CancellationToken));
+            fixture.EnsureEmptyStorageAsync(fixture.PostgresConnectionString, TestContext.Current.CancellationToken));
         Assert.Equal(ids, await context.CatalogItems.OrderBy(i => i.Id).Select(i => i.Id).ToArrayAsync(TestContext.Current.CancellationToken));
     }
 
