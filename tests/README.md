@@ -90,3 +90,38 @@ dotnet test --project tests/ClientApp.UnitTests/ClientApp.UnitTests.csproj --no-
 `IdentityServiceTests` runs the real Duende `OidcClient` against a handwritten in-memory HTTP backchannel that serves a synthetic discovery document and token responses (cached token, refresh success, refresh rejection). This covers token handling only; it does not exercise the browser sign-in flow or a real identity server.
 
 Device smoke checklist (manual, against the development identity server on a supported device or emulator): browser sign-in and callback, authenticated access, token refresh after expiry, sign-out, and cancelled sign-in. Never record tokens or credentials in results.
+
+## Catalog functional tests
+
+The Catalog fixture uses `pgvector/pgvector:0.8.7-pg15` (PostgreSQL major 15,
+vector extension 0.8.7). Use the SDK selected by `global.json` and a running
+OCI-compatible container engine:
+
+```bash
+dotnet test --project tests/Catalog.FunctionalTests/Catalog.FunctionalTests.csproj --no-progress --output detailed
+```
+
+The fixture places PostgreSQL's data directory at a unique path in the container's
+writable layer, outside the image's default volume. It uses the Docker or Podman CLI
+to verify that the image-created volume is anonymous and exclusive to the fixture,
+and verifies that the volume is empty. Before application migration or seeding, it
+checks the effective mounts, rejects persistent or mounted data storage, unexpected
+databases (including custom templates), non-default template settings, and user
+relations in `postgres` and both templates. To inspect the normally
+non-connectable `template0` without changing it, the fixture copies it into a uniquely
+named database on the verified disposable layer. The fixture tracks these probe
+databases and leaves their cleanup to its session container. Startup/health checks
+have a five-minute deadline and fail promptly for unavailable resources. Cleanup owns
+only the fixture's session container and successfully created test rows; retained data
+is never deleted or reseeded. The orchestrator-reported image reference is checked,
+not an immutable digest. Database tests observe the server/extension versions and
+known 384-dimensional cosine operations.
+
+The shared host disables AI explicitly. Derived hosts use deterministic embeddings,
+check that seed rows are neither duplicated nor re-embedded, and exercise both API
+versions with near IDs greater than far IDs, including one-item pagination and
+debug/normal query branches. Names do not match the query, so the existing no-AI
+name-fallback tests cannot substitute for vector coverage. These synthetic vectors
+do not test a real embedding provider or model quality.
+
+The persistent AppHost and its existing data are unchanged.
